@@ -1,16 +1,51 @@
-# Manual kubeadm cluster on EC2 (simple)
+# kubeadm cluster on AWS EC2
 
-Do the AWS part first in the console: see `0-aws-console-steps.md`.
+Terraform manages the AWS infrastructure. For a manual console-based alternative, see [0-aws-console-steps.md](0-aws-console-steps.md).
 
-Open a terminal on a machine: EC2 > select the machine > Connect > Session Manager > Connect. Then run `sudo -i`.
+## Screenshots
+
+The cluster verification below shows the control plane and both workers in `Ready` state. The AWS EC2 view shows the lab instances and their status checks.
+
+### Working Kubernetes cluster
+
+![kubectl get nodes showing the control plane and two workers Ready](screenshots/cluster-status.svg)
+
+### AWS EC2 instances
+
+![AWS EC2 console showing the lab instances, including three running instances](screenshots/aws-instances.svg)
+
+## Provision the infrastructure
+
+Requirements: Terraform 1.5+ and AWS credentials with permissions to create VPC, EC2, IAM, and Systems Manager resources.
+From the repository root, run:
+
+```bash
+cd terraform
+terraform init
+terraform plan
+terraform apply
+```
+
+Review the plan before confirming `apply`. It creates one control plane and two workers in a private subnet, with a NAT gateway for outbound access. All instances use Ubuntu 24.04, encrypted 10 GiB gp3 volumes, and SSM Session Manager; no SSH key or public instance IP is created. The EC2 user data in `node-userdata.sh` automatically disables swap, configures containerd and kernel networking, and installs kubelet, kubeadm, and kubectl on every node. Changing that script replaces the instances when you apply the Terraform plan. The NAT gateway and its Elastic IP incur ongoing AWS charges while provisioned.
+
+After apply, open **Systems Manager** > **Fleet Manager** in the configured region. Wait until all three nodes show **Online**, then select a node and choose **Node actions** > **Connect**. To remove the lab and its resources, run `terraform destroy` from the `terraform` directory and confirm the plan. Terraform state is local by default; keep it private and do not commit it.
+
+## Initialize the Kubernetes cluster
+
+Use **Systems Manager Session Manager only** to access nodes: EC2 > select the instance > Connect > Session Manager > Connect. No SSH access is configured or needed. Wait for all nodes to show **Online** in Systems Manager, then verify the bootstrap on each node from its SSM session:
+
+```bash
+sudo cat /var/lib/k8s-bootstrap/status
+```
+
+Continue when the output starts with `complete`. Bootstrap output is logged to `/var/log/node-userdata.log` if troubleshooting is needed.
 
 ## Order
 
-1. **All three machines:** paste and run `1-all-nodes.sh`.
-2. **Control plane only:** paste and run `2-control-plane.sh`. When `kubeadm init` finishes, it prints commands to configure `kubectl` and a `kubeadm join ...` command for workers. In the root terminal opened with `sudo -i`, run the kubeconfig commands below.
-3. **Control plane only:** install the Calico CNI using the commands in **Install the pod network (Calico)** below. Do this before joining the workers.
-4. **Each worker (worker1, then worker2):** open a terminal on that worker, run `sudo -i`, paste the full `kubeadm join ...` command printed by `kubeadm init`, and press Enter. Include its token and certificate-hash options. Run it once on each worker. Do not run `kubeadm init` on a worker.
-5. **Control plane:** check the nodes with `kubectl get nodes`. Wait until all three show `Ready`.
+1. **Control plane:** open an SSM session and run `sudo -i`, then run `kubeadm init --pod-network-cidr=10.244.0.0/16`. Do not run `kubeadm init` on workers.
+2. **Control plane:** configure `kubectl` using the commands below, then install Calico using the commands in **Install the pod network (Calico)**.
+3. **Each worker (worker1, then worker2):** open an SSM session, run `sudo -i`, and run the complete `kubeadm join ...` command printed by `kubeadm init`. Include its token and certificate-hash options. Run it once on each worker.
+4. **Control plane:** check the nodes with `kubectl get nodes`. Wait until all three show `Ready`.
 
 ### Configure kubectl on the control plane
 

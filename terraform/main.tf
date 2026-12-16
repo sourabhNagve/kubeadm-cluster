@@ -23,6 +23,7 @@ locals {
     Project   = var.name_prefix
     ManagedBy = "Terraform"
   }
+  node_user_data = file("${path.module}/../node-userdata.sh")
 }
 
 resource "aws_vpc" "cluster" {
@@ -312,6 +313,8 @@ resource "aws_instance" "control_plane" {
   vpc_security_group_ids      = [aws_security_group.control_plane.id]
   iam_instance_profile        = aws_iam_instance_profile.node.name
   associate_public_ip_address = false
+  user_data                   = local.node_user_data
+  user_data_replace_on_change = true
 
   root_block_device {
     volume_type           = "gp3"
@@ -337,6 +340,8 @@ resource "aws_instance" "worker" {
   vpc_security_group_ids      = [aws_security_group.worker.id]
   iam_instance_profile        = aws_iam_instance_profile.node.name
   associate_public_ip_address = false
+  user_data                   = local.node_user_data
+  user_data_replace_on_change = true
 
   root_block_device {
     volume_type           = "gp3"

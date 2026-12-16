@@ -1,10 +1,10 @@
-# Step 0: Build the AWS parts in the console (no CLI, no Terraform)
+# Optional: Build the AWS infrastructure manually in the console
 
 Do these in one region. This guide uses **US East (N. Virginia), us-east-1**. Check the region selector at the top right of the console before you start, and keep the same region for everything.
 
 Use the names in this guide exactly, so the security group rules and the kubeadm scripts match.
 
-> If you already created anything with Terraform, delete it first (`make tf-destroy`). Otherwise you pay for two sets of resources.
+> Use this only as an alternative to the Terraform workflow in the README. Do not create both sets of resources, or you will pay for both.
 
 ---
 
@@ -120,7 +120,7 @@ Do not add SSH (port 22). You don't need it.
 | Advanced details > IAM instance profile | `k8s-lab-node-role` |
 | Advanced details > Metadata version | **V2 only (token required)** |
 | Advanced details > Metadata response hop limit | `1` |
-| Advanced details > User data | leave empty |
+| Advanced details > User data | paste the contents of `node-userdata.sh` |
 
 **Machines 2 and 3: workers** (`k8s-lab-worker1` and `k8s-lab-worker2`)
 
@@ -140,7 +140,7 @@ Launch all three.
 2. To open a terminal on a machine: **EC2** > select the machine > **Connect** > **Session Manager** tab > **Connect**.
 3. In the terminal, type `sudo -i` to become root.
 
-Now go to the main steps in the README: step 1 (`1-all-nodes.sh`) on all three machines. After `kubeadm init` on the control plane, follow the README's kubeconfig setup and Calico CNI installation steps. Then copy the printed `kubeadm join ...` command and run that same command as root on both worker machines. If you lose it or it expires, generate a fresh one on the control plane with `kubeadm token create --print-join-command`, then run the printed command on both workers.
+Wait for the user-data bootstrap to finish. In an SSM session on each node, check that `sudo cat /var/lib/k8s-bootstrap/status` starts with `complete`; if it failed, inspect `/var/log/node-userdata.log`. Then follow the cluster initialization steps in the README using **SSM Session Manager only**: run `kubeadm init` on the control plane, configure kubectl and install Calico, then run the printed `kubeadm join ...` command as root on both workers. If the join command expires, create a fresh one on the control plane using `kubeadm token create --print-join-command`, and run it on both workers. No SSH login is required.
 
 ---
 

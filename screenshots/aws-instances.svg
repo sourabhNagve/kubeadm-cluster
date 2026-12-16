@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="185" viewBox="0 0 1500 185" role="img" aria-labelledby="title desc">
+  <title id="title">AWS EC2 instances</title>
+  <desc id="desc">Illustrative console-style reproduction of the supplied EC2 instances screenshot: one terminated instance and three running instances with checks passed.</desc>
+  <rect width="1500" height="185" fill="#fff"/>
+  <rect x="0" y="0" width="1500" height="27" fill="#f4f5f6"/>
+  <g fill="#333" font-family="Arial, sans-serif" font-size="13" font-weight="bold">
+    <text x="78" y="19">Name</text><text x="218" y="19">Instance ID</text><text x="424" y="19">Instance state</text><text x="589" y="19">Instance type</text><text x="730" y="19">Status check</text><text x="865" y="19">Availability Zone</text>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="13" fill="#222">
+    <rect x="0" y="28" width="1500" height="37" fill="#fff"/><path d="M0 65H1500" stroke="#ddd"/>
+    <rect x="35" y="38" width="15" height="15" rx="2" fill="#fff" stroke="#888"/><text x="78" y="52">kubeadm-lab-w...</text><text x="218" y="52">i-0b377e883f50d2204</text><text x="424" y="52" fill="#687078">◉ Terminated</text><text x="589" y="52">c7i-flex.large</text><text x="735" y="52">–</text><text x="865" y="52">ap-south-1a</text>
+    <rect x="0" y="66" width="1500" height="37" fill="#fff"/><path d="M0 103H1500" stroke="#ddd"/>
+    <rect x="35" y="76" width="15" height="15" rx="2" fill="#fff" stroke="#888"/><text x="78" y="90">kubeadm-lab-w...</text><text x="218" y="90">i-0585cdd9aad685cb7</text><text x="424" y="90" fill="#16834a">● Running</text><text x="589" y="90">c7i-flex.large</text><text x="735" y="90" fill="#16834a">● 3/3 checks passed</text><text x="865" y="90">ap-south-1a</text>
+    <rect x="0" y="104" width="1500" height="37" fill="#eef5ff"/><rect x="20" y="104" width="1480" height="37" rx="4" fill="none" stroke="#4487f5"/><path d="M0 141H1500" stroke="#ddd"/>
+    <rect x="35" y="114" width="15" height="15" rx="2" fill="#2878e5" stroke="#2878e5"/><path d="M38 121l3 3 6-7" fill="none" stroke="#fff" stroke-width="2"/><text x="78" y="128">kubeadm-lab-w...</text><text x="218" y="128">i-041f9eed2dab82d70</text><text x="424" y="128" fill="#16834a">● Running</text><text x="589" y="128">c7i-flex.large</text><text x="735" y="128" fill="#16834a">● 3/3 checks passed</text><text x="865" y="128">ap-south-1a</text>
+    <rect x="0" y="142" width="1500" height="37" fill="#fff"/><path d="M0 179H1500" stroke="#ddd"/>
+    <rect x="35" y="152" width="15" height="15" rx="2" fill="#fff" stroke="#888"/><text x="78" y="166">kubeadm-lab-cp</text><text x="218" y="166">i-012a8545ab2aab950</text><text x="424" y="166" fill="#16834a">● Running</text><text x="589" y="166">c7i-flex.large</text><text x="735" y="166" fill="#16834a">● 3/3 checks passed</text><text x="865" y="166">ap-south-1a</text>
+  </g>
+</svg>

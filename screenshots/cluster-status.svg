@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="174" viewBox="0 0 900 174" role="img" aria-labelledby="title desc">
+  <title id="title">Kubernetes cluster status</title>
+  <desc id="desc">Terminal-style reproduction of the supplied kubectl get nodes screenshot, showing one control plane and two workers Ready.</desc>
+  <rect width="900" height="174" rx="8" fill="#101010"/>
+  <text x="22" y="31" fill="#f2f2f2" font-family="monospace" font-size="16">root@ip-10-20-10-10:~# kubectl get nodes</text>
+  <text x="22" y="58" fill="#f2f2f2" font-family="monospace" font-size="15" font-weight="bold">NAME                       STATUS   ROLES           AGE   VERSION</text>
+  <text x="22" y="83" fill="#f2f2f2" font-family="monospace" font-size="15">ip-10-20-10-10             Ready    control-plane   20m   v1.36.8</text>
+  <text x="22" y="108" fill="#f2f2f2" font-family="monospace" font-size="15">ip-10-20-10-148            Ready    &lt;none&gt;          20m   v1.36.8</text>
+  <text x="22" y="133" fill="#f2f2f2" font-family="monospace" font-size="15">ip-10-20-10-72             Ready    &lt;none&gt;          26s   v1.36.8</text>
+  <text x="22" y="158" fill="#f2f2f2" font-family="monospace" font-size="16">root@ip-10-20-10-10:~#</text>
+</svg>
