@@ -1,0 +1,16 @@
+plugin: amazon.aws.aws_ec2
+use_deprecated_tags: false
+regions:
+  - "{{ lookup('env', 'AWS_REGION') | default('ap-south-1', true) }}"
+filters:
+  instance-state-name: running
+  tag:Project: "{{ lookup('env', 'KUBEADM_PROJECT_TAG') | default('kubeadm-lab', true) }}"
+keyed_groups:
+- key: ec2_tags.Role
+  prefix: ''
+  separator: ''
+compose:
+  ansible_connection: "'amazon.aws.aws_ssm'"
+  ansible_aws_ssm_region: placement.region
+  ansible_aws_ssm_instance_id: instance_id
+  ansible_aws_ssm_bucket_name: "lookup('env', 'ANSIBLE_AWS_SSM_BUCKET_NAME') | mandatory"
