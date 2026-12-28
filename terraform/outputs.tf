@@ -22,3 +22,17 @@ output "ssm_connection_hint" {
   description = "Open Systems Manager > Fleet Manager in the configured region; connect to each Online node."
   value       = "Systems Manager > Fleet Manager > select an Online node > Node actions > Connect"
 }
+output "ssm_bucket_name" {
+  description = "S3 bucket name for Ansible AWS SSM file transfers."
+  value       = aws_s3_bucket.ssm.bucket
+}
+
+output "aws_region" {
+  description = "AWS region used by this Terraform deployment."
+  value       = var.aws_region
+}
+
+output "project_tag" {
+  description = "Project tag used to discover the cluster nodes in Ansible inventory."
+  value       = var.name_prefix
+}

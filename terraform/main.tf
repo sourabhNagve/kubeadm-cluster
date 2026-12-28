@@ -23,7 +23,6 @@ locals {
     Project   = var.name_prefix
     ManagedBy = "Terraform"
   }
-  node_user_data = file("${path.module}/../node-userdata.sh")
 }
 
 resource "aws_vpc" "cluster" {
@@ -54,8 +53,7 @@ resource "aws_subnet" "private" {
 
 resource "aws_internet_gateway" "cluster" {
   vpc_id = aws_vpc.cluster.id
-
-  tags = merge(local.common_tags, { Name = "${var.name_prefix}-igw" })
+  tags   = merge(local.common_tags, { Name = "${var.name_prefix}-igw" })
 }
 
 resource "aws_eip" "nat" {
@@ -137,14 +135,14 @@ resource "aws_security_group" "control_plane" {
   name        = "${var.name_prefix}-cp"
   description = "Kubernetes control plane"
   vpc_id      = aws_vpc.cluster.id
-  tags = merge(local.common_tags, { Name = "${var.name_prefix}-cp" })
+  tags        = merge(local.common_tags, { Name = "${var.name_prefix}-cp" })
 }
 
 resource "aws_security_group" "worker" {
   name        = "${var.name_prefix}-worker"
   description = "Kubernetes workers"
   vpc_id      = aws_vpc.cluster.id
-  tags = merge(local.common_tags, { Name = "${var.name_prefix}-worker" })
+  tags        = merge(local.common_tags, { Name = "${var.name_prefix}-worker" })
 }
 
 resource "aws_vpc_security_group_egress_rule" "control_plane" {
@@ -206,6 +204,24 @@ resource "aws_vpc_security_group_ingress_rule" "cp_kubelet_from_workers" {
   description                  = "Kubelet API from workers"
 }
 
+resource "aws_vpc_security_group_ingress_rule" "cp_bgp_from_cp" {
+  security_group_id            = aws_security_group.control_plane.id
+  referenced_security_group_id = aws_security_group.control_plane.id
+  ip_protocol                  = "tcp"
+  from_port                    = 179
+  to_port                      = 179
+  description                  = "Calico BGP from control plane"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "cp_bgp_from_workers" {
+  security_group_id            = aws_security_group.control_plane.id
+  referenced_security_group_id = aws_security_group.worker.id
+  ip_protocol                  = "tcp"
+  from_port                    = 179
+  to_port                      = 179
+  description                  = "Calico BGP from workers"
+}
+
 resource "aws_vpc_security_group_ingress_rule" "cp_vxlan_from_cp" {
   security_group_id            = aws_security_group.control_plane.id
   referenced_security_group_id = aws_security_group.control_plane.id
@@ -258,6 +274,24 @@ resource "aws_vpc_security_group_ingress_rule" "worker_kubelet_from_workers" {
   from_port                    = 10250
   to_port                      = 10250
   description                  = "Kubelet API from workers"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "worker_bgp_from_cp" {
+  security_group_id            = aws_security_group.worker.id
+  referenced_security_group_id = aws_security_group.control_plane.id
+  ip_protocol                  = "tcp"
+  from_port                    = 179
+  to_port                      = 179
+  description                  = "Calico BGP from control plane"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "worker_bgp_from_workers" {
+  security_group_id            = aws_security_group.worker.id
+  referenced_security_group_id = aws_security_group.worker.id
+  ip_protocol                  = "tcp"
+  from_port                    = 179
+  to_port                      = 179
+  description                  = "Calico BGP from workers"
 }
 
 resource "aws_vpc_security_group_ingress_rule" "worker_vxlan_from_cp" {
@@ -313,8 +347,6 @@ resource "aws_instance" "control_plane" {
   vpc_security_group_ids      = [aws_security_group.control_plane.id]
   iam_instance_profile        = aws_iam_instance_profile.node.name
   associate_public_ip_address = false
-  user_data                   = local.node_user_data
-  user_data_replace_on_change = true
 
   root_block_device {
     volume_type           = "gp3"
@@ -329,7 +361,7 @@ resource "aws_instance" "control_plane" {
     http_put_response_hop_limit = 1
   }
 
-  tags = merge(local.common_tags, { Name = "${var.name_prefix}-cp" })
+  tags = merge(local.common_tags, { Name = "${var.name_prefix}-cp" }, { Role = "control-plane" })
 }
 
 resource "aws_instance" "worker" {
@@ -340,8 +372,6 @@ resource "aws_instance" "worker" {
   vpc_security_group_ids      = [aws_security_group.worker.id]
   iam_instance_profile        = aws_iam_instance_profile.node.name
   associate_public_ip_address = false
-  user_data                   = local.node_user_data
-  user_data_replace_on_change = true
 
   root_block_device {
     volume_type           = "gp3"
@@ -356,5 +386,6 @@ resource "aws_instance" "worker" {
     http_put_response_hop_limit = 1
   }
 
-  tags = merge(local.common_tags, { Name = "${var.name_prefix}-worker${count.index + 1}" })
+  tags = merge(local.common_tags, { Name = "${var.name_prefix}-worker${count.index + 1}" }, { Role = "worker" })
 }
+

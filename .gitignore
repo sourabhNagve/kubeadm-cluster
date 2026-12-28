@@ -4,3 +4,14 @@
 crash.log
 crash.*.log
 *.tfplan
+*.tfvars
+*.tfvars.json
+
+# Ansible local/runtime files
+.ansible/
+*.retry
+
+# Python virtual environments and bytecode
+.venv/
+__pycache__/
+*.py[cod]

@@ -1,23 +1,40 @@
 # kubeadm cluster on AWS EC2
 
-Terraform manages the AWS infrastructure. For a manual console-based alternative, see [0-aws-console-steps.md](0-aws-console-steps.md).
+Terraform creates the AWS infrastructure, and Ansible provisions Kubernetes on the private EC2 nodes over AWS Systems Manager (SSM). This repository's current automation is the supported setup path.
 
-## Screenshots
+## Architecture
 
-The cluster verification below shows the control plane and both workers in `Ready` state. The AWS EC2 view shows the lab instances and their status checks.
+- One Ubuntu 24.04 control-plane node and 1–10 Ubuntu 24.04 worker nodes in a private subnet.
+- A NAT gateway provides outbound access for package installation and SSM.
+- Nodes have no public IP addresses or SSH access. Ansible connects using SSM; S3 is used for temporary Ansible file transfers.
+- Terraform creates the VPC, security groups, IAM roles, SSM transfer bucket, and EC2 instances. Ansible installs containerd and Kubernetes, initializes the control plane, installs Calico, joins workers, and waits for all nodes to become Ready.
+- The default cluster uses Kubernetes 1.38 and pod CIDR `192.168.0.0/16`. Calico is configured for VXLAN; the Terraform security groups allow required intra-cluster traffic.
 
-### Working Kubernetes cluster
+The NAT gateway and its Elastic IP incur ongoing AWS charges while provisioned.
 
-![kubectl get nodes showing the control plane and two workers Ready](screenshots/cluster-status.svg)
+## Prerequisites
 
-### AWS EC2 instances
+- Terraform 1.5 or later.
+- AWS CLI and an authenticated AWS profile/credential chain. The caller needs permissions to manage the Terraform resources (VPC, EC2, IAM, SSM, and S3) and to use EC2/SSM and the S3 transfer bucket from the Ansible controller.
+- Python 3, pipx, and Ansible installed with pipx. The playbook has been checked with Ansible Core 2.22.1.
+- AWS Session Manager plugin installed on the controller.
+- Network connectivity from the controller and instances to AWS SSM and S3 endpoints. EC2 instances need the SSM Agent (included with the selected Ubuntu AMI) and outbound internet access.
 
-![AWS EC2 console showing the lab instances, including three running instances](screenshots/aws-instances.svg)
+If Ansible is not installed yet, install it with pipx. Then inject the AWS SDK dependencies into that same pipx environment and install the pinned AWS collection from the repository root:
 
-## Provision the infrastructure
+```bash
+pipx install ansible
+pipx inject ansible -r ansible/requirements.txt
+ansible-galaxy collection install -r ansible/requirements.yml
+```
 
-Requirements: Terraform 1.5+ and AWS credentials with permissions to create VPC, EC2, IAM, and Systems Manager resources.
-From the repository root, run:
+If Ansible is already installed with pipx, skip `pipx install ansible` and run the `pipx inject` and `ansible-galaxy` commands. The Python requirements file contains the boto3/botocore dependencies needed by the AWS inventory and SSM plugins.
+
+The Ansible controller's AWS identity must be able to discover instances (`ec2:DescribeInstances`), start/use SSM sessions (`ssm:StartSession`, `ssm:ResumeSession`, `ssm:TerminateSession`, `ssmmessages:CreateControlChannel`, `ssmmessages:CreateDataChannel`, `ssmmessages:OpenControlChannel`, and `ssmmessages:OpenDataChannel`), and access the transfer bucket (`s3:GetBucketLocation`, `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject`). Follow least privilege and scope permissions to the lab resources where possible. Terraform creates an EC2 instance role for SSM management and grants it scoped access to the transfer bucket; the controller also needs its own S3 permissions because it manages the Ansible transfer.
+
+## 1. Create the infrastructure
+
+From the repository root:
 
 ```bash
 cd terraform
@@ -26,76 +43,67 @@ terraform plan
 terraform apply
 ```
 
-Review the plan before confirming `apply`. It creates one control plane and two workers in a private subnet, with a NAT gateway for outbound access. All instances use Ubuntu 24.04, encrypted 10 GiB gp3 volumes, and SSM Session Manager; no SSH key or public instance IP is created. The EC2 user data in `node-userdata.sh` automatically disables swap, configures containerd and kernel networking, and installs kubelet, kubeadm, and kubectl on every node. Changing that script replaces the instances when you apply the Terraform plan. The NAT gateway and its Elastic IP incur ongoing AWS charges while provisioned.
+Review the plan before confirming `apply`. By default it creates one control plane, two workers, private networking, and an SSM transfer bucket. Customize Terraform variables as needed; `worker_count` supports 1–10 workers. Do not commit local `*.tfvars` files or Terraform state.
 
-After apply, open **Systems Manager** > **Fleet Manager** in the configured region. Wait until all three nodes show **Online**, then select a node and choose **Node actions** > **Connect**. To remove the lab and its resources, run `terraform destroy` from the `terraform` directory and confirm the plan. Terraform state is local by default; keep it private and do not commit it.
+## 2. Configure Ansible's AWS context
 
-## Initialize the Kubernetes cluster
-
-Use **Systems Manager Session Manager only** to access nodes: EC2 > select the instance > Connect > Session Manager > Connect. No SSH access is configured or needed. Wait for all nodes to show **Online** in Systems Manager, then verify the bootstrap on each node from its SSM session:
+After Terraform succeeds, from the `ansible` directory export values directly from Terraform outputs. Set `AWS_PROFILE` if using a named AWS profile:
 
 ```bash
-sudo cat /var/lib/k8s-bootstrap/status
+cd ../ansible
+export AWS_PROFILE=your-aws-profile # optional; omit when using the default credential chain
+export AWS_REGION="$(terraform -chdir=../terraform output -raw aws_region)"
+export KUBEADM_PROJECT_TAG="$(terraform -chdir=../terraform output -raw project_tag)"
+export ANSIBLE_AWS_SSM_BUCKET_NAME="$(terraform -chdir=../terraform output -raw ssm_bucket_name)"
 ```
 
-Continue when the output starts with `complete`. Bootstrap output is logged to `/var/log/node-userdata.log` if troubleshooting is needed.
+The inventory selects only **running** EC2 instances with the Terraform `Project` tag, then groups nodes using the `Role` tag (`control_plane` and `worker`). Keep these shell variables set when running inventory or playbook commands. AWS credentials are read through the normal AWS SDK credential chain; do not put access keys in inventory or playbooks.
 
-## Order
-
-1. **Control plane:** open an SSM session and run `sudo -i`, then run `kubeadm init --pod-network-cidr=10.244.0.0/16`. Do not run `kubeadm init` on workers.
-2. **Control plane:** configure `kubectl` using the commands below, then install Calico using the commands in **Install the pod network (Calico)**.
-3. **Each worker (worker1, then worker2):** open an SSM session, run `sudo -i`, and run the complete `kubeadm join ...` command printed by `kubeadm init`. Include its token and certificate-hash options. Run it once on each worker.
-4. **Control plane:** check the nodes with `kubectl get nodes`. Wait until all three show `Ready`.
-
-### Configure kubectl on the control plane
-
-Run these commands on the **control plane** after `kubeadm init`. The guide uses `sudo -i`, so `$HOME` is `/root` and this configures `kubectl` for the root account:
+Check what Ansible will target before making changes:
 
 ```bash
-mkdir -p $HOME/.kube
-cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
-chown $(id -u):$(id -g) $HOME/.kube/config
+ansible-inventory -i aws_ec2.yml --graph
+ansible-inventory -i aws_ec2.yml --list
 ```
 
-These are the same kubeconfig setup commands printed by `kubeadm init` (the printed version may include `sudo` before `cp` and `chown`). Run them before using `kubectl` on the control plane. Do not run them on workers.
+Confirm exactly one host appears under `control_plane` and the expected workers under `worker`. If the inventory is empty, check that Terraform has completed, the AWS profile and region are correct, and the `Project` and `Role` tags are present.
 
-### Install the pod network (Calico)
-
-`kubeadm init` does not install a CNI plugin. Run these commands on the **control plane** as root after configuring `kubectl`. The Calico version and CRD manifest below follow the Calico installation guidance for Kubernetes 1.36; the Calico IP pool is set to match this cluster's `--pod-network-cidr=10.244.0.0/16`.
+## 3. Provision Kubernetes
 
 ```bash
-# 1. Install Calico CRDs and the Tigera Operator
-kubectl apply --server-side -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/v3_projectcalico_org.yaml
-kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/tigera-operator.yaml
-
-# 2. Download custom resources and set the pod CIDR to match kubeadm (10.244.0.0/16)
-curl -fsSLO https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/custom-resources.yaml
-sed -i 's#cidr: 192\.168\.0\.0/16#cidr: 10.244.0.0/16#' custom-resources.yaml
-
-# 3. Confirm the CIDR changed before applying
-grep -n "cidr:" custom-resources.yaml
-
-# 4. Apply the Calico installation
-kubectl apply -f custom-resources.yaml
+ansible-playbook -i aws_ec2.yml cluster.yml --syntax-check
+ansible-playbook -i aws_ec2.yml cluster.yml
 ```
 
-Wait for Calico to start before joining the workers. You can watch its pods with `kubectl get pods -n calico-system -w` (press Ctrl+C to stop watching). The workers may join while Calico is still starting, but nodes remain `NotReady` until networking is ready.
-
-### If you didn't copy the worker join command
-
-The join command printed by `kubeadm init` is the normal command to use. If you lose it or its token expires, run this on the **control plane** as root to generate a fresh command:
+The playbook disables swap, configures kernel networking and containerd, installs kubelet/kubeadm/kubectl, initializes the control plane, applies Calico, joins the workers, and waits for every node to be Ready. To inspect the result, open an SSM session to the control-plane node and run:
 
 ```bash
-kubeadm token create --print-join-command
+sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o wide
 ```
 
-Copy the full command it prints and run it as root on **each worker**. This is the alternative to reusing the original command; do not run the token-generation command on a worker. If the cluster was reset or reinitialized, generate a fresh command for the new cluster.
+The Ansible playbook is designed to be rerun: completed control-plane initialization and worker joins are guarded against being repeated. If a partially initialized cluster needs a reset, perform that deliberately on the affected nodes before rerunning; resetting a cluster is destructive. Do not run the playbook against unrelated EC2 instances.
 
-## If a step fails
+## Troubleshooting
 
-Read the message, fix the cause, and run the same step again. If `kubeadm init` fails, reset first with `kubeadm reset -f`, then run it again.
+- **No inventory hosts:** Verify `AWS_REGION`, `KUBEADM_PROJECT_TAG`, AWS credentials, EC2 tags, and the `ec2:DescribeInstances` permission.
+- **SSM connection errors:** Confirm the Session Manager plugin is installed, nodes are Online in Systems Manager, the controller can use SSM, and `ANSIBLE_AWS_SSM_BUCKET_NAME` names the Terraform-created bucket in the same region.
+- **S3 transfer failures:** Verify the controller's bucket permissions and connectivity to S3. The bucket blocks public access, uses server-side encryption, and expires temporary objects after one day.
+- **Provisioning failures:** Inspect the failed Ansible task and SSM/instance status before rerunning. Package operations require the instances' NAT egress.
 
-## Notes
+## Cleanup
 
-- Calico is installed above with VXLAN; the console guide includes its worker-to-worker UDP 4789 firewall rule.
-- `kubectl logs` may not work in this simple setup. Everything else does.
+From the `terraform` directory, destroy the lab when it is no longer needed:
+
+```bash
+terraform destroy
+```
+
+Review and confirm the destroy plan. The NAT gateway and other resources are removed along with the instances and SSM transfer bucket. Terraform state is local by default and may contain sensitive infrastructure metadata; keep it private and never commit `terraform.tfstate*`.
+
+## Screenshots
+
+Example output from an earlier run showing the control plane and two workers Ready, and the corresponding EC2 instances:
+
+![kubectl get nodes showing the control plane and two workers Ready](screenshots/cluster-status.svg)
+
+![AWS EC2 console showing the lab instances, including three running instances](screenshots/aws-instances.svg)
